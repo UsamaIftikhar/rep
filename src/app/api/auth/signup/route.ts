@@ -61,38 +61,40 @@ export async function POST(req: Request) {
     let finalOtherAttribution: string | null = otherAttribution || null;
 
     if (attributionSource) {
-      const salesRepNames = [
-        "keven jackson",
-        "justin riley",
-        "kieth mosley",
-        "daniel pettey",
-        "terrance doc martin",
-        "doc martin",
-      ];
-      const lower = attributionSource.toLowerCase();
-
-      if (attributionSource === "SALESPERSON" || salesRepNames.some((name) => lower.includes(name))) {
+      if (attributionSource === "SALESPERSON" || finalSalespersonId) {
         finalAttributionSource = "SALESPERSON";
-        if (!finalSalespersonId) {
-          const matchedSp = await db.user.findFirst({
-            where: {
-              role: "SALESPERSON",
-              OR: [
-                { name: { contains: attributionSource, mode: "insensitive" } },
-                { firstName: { contains: attributionSource.split(" ")[0], mode: "insensitive" } },
-              ],
-            },
+        if (finalSalespersonId) {
+          const validSp = await db.user.findFirst({
+            where: { id: finalSalespersonId, role: "SALESPERSON" },
+            select: { id: true },
           });
-          if (matchedSp) {
-            finalSalespersonId = matchedSp.id;
+          if (!validSp) {
+            finalSalespersonId = null;
           }
         }
       } else {
-        finalAttributionSource = "SOCIAL_MEDIA";
-        if (attributionSource !== "SOCIAL_MEDIA") {
-          finalOtherAttribution = finalOtherAttribution
-            ? `${attributionSource} - ${finalOtherAttribution}`
-            : attributionSource;
+        // Dynamic lookup in case a salesperson name was passed directly
+        const matchedSp = await db.user.findFirst({
+          where: {
+            role: "SALESPERSON",
+            OR: [
+              { name: { equals: attributionSource, mode: "insensitive" } },
+              { name: { contains: attributionSource, mode: "insensitive" } },
+            ],
+          },
+          select: { id: true },
+        });
+
+        if (matchedSp) {
+          finalAttributionSource = "SALESPERSON";
+          finalSalespersonId = matchedSp.id;
+        } else {
+          finalAttributionSource = "SOCIAL_MEDIA";
+          if (attributionSource !== "SOCIAL_MEDIA") {
+            finalOtherAttribution = finalOtherAttribution
+              ? `${attributionSource} - ${finalOtherAttribution}`
+              : attributionSource;
+          }
         }
       }
     }

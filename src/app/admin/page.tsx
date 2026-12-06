@@ -113,9 +113,20 @@ interface AdminRoleItem {
   _count?: { users: number };
 }
 
+interface AdminSalespersonItem {
+  id: string;
+  name: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  email: string;
+  status: "ACTIVE" | "SUSPENDED" | "PENDING_PAYMENT";
+  createdAt: string;
+  _count?: { referredUsers: number };
+}
+
 export default function AdminDashboardPage() {
   const { user: currentAdmin } = useAuth();
-  const [activeTab, setActiveTab] = React.useState<"overview" | "users" | "courses" | "roles" | "integrations">("overview");
+  const [activeTab, setActiveTab] = React.useState<"overview" | "users" | "courses" | "roles" | "salespeople" | "integrations">("overview");
   const [stats, setStats] = React.useState<AdminStats>({
     totalUsers: 0,
     activeMemberships: 0,
@@ -125,6 +136,13 @@ export default function AdminDashboardPage() {
   const [users, setUsers] = React.useState<AdminUserItem[]>([]);
   const [courses, setCourses] = React.useState<AdminCourseItem[]>([]);
   const [roles, setRoles] = React.useState<AdminRoleItem[]>([]);
+  const [salespeople, setSalespeople] = React.useState<AdminSalespersonItem[]>([]);
+  const [newSalespersonName, setNewSalespersonName] = React.useState("");
+  const [newSalespersonEmail, setNewSalespersonEmail] = React.useState("");
+  const [salespersonLoading, setSalespersonLoading] = React.useState(false);
+  const [salespersonError, setSalespersonError] = React.useState<string | null>(null);
+  const [salespersonSuccess, setSalespersonSuccess] = React.useState<string | null>(null);
+  const [removingSalespersonId, setRemovingSalespersonId] = React.useState<string | null>(null);
   const [searchQuery, setSearchQuery] = React.useState("");
   const [loading, setLoading] = React.useState(true);
   const [updatingUserId, setUpdatingUserId] = React.useState<string | null>(null);
@@ -389,13 +407,15 @@ export default function AdminDashboardPage() {
       fetch(`/api/admin/users?q=${encodeURIComponent(searchQuery)}`).then((r) => (r.ok ? r.json() : null)),
       fetch("/api/admin/courses").then((r) => (r.ok ? r.json() : null)),
       fetch("/api/admin/roles").then((r) => (r.ok ? r.json() : null)),
+      fetch("/api/admin/salespeople").then((r) => (r.ok ? r.json() : null)),
     ])
-      .then(([statsData, usersData, coursesData, rolesData]) => {
+      .then(([statsData, usersData, coursesData, rolesData, salespeopleData]) => {
         if (mounted) {
           if (statsData?.stats) setStats(statsData.stats);
           if (usersData?.users) setUsers(usersData.users);
           if (coursesData?.courses) setCourses(coursesData.courses);
           if (rolesData?.roles) setRoles(rolesData.roles);
+          if (salespeopleData?.salespeople) setSalespeople(salespeopleData.salespeople);
         }
       })
       .catch(() => {})
@@ -539,6 +559,86 @@ export default function AdminDashboardPage() {
       }
     } catch {
       alert("Error deleting role");
+    }
+  };
+
+  const handleAddSalesperson = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newSalespersonName.trim()) return;
+
+    setSalespersonLoading(true);
+    setSalespersonError(null);
+    setSalespersonSuccess(null);
+
+    try {
+      const res = await fetch("/api/admin/salespeople", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: newSalespersonName.trim(),
+          email: newSalespersonEmail.trim() || undefined,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        setSalespersonError(data.error || "Failed to add sales rep.");
+      } else {
+        setSalespeople((prev) => [data.salesperson, ...prev]);
+        setNewSalespersonName("");
+        setNewSalespersonEmail("");
+        setSalespersonSuccess(`Added "${data.salesperson.name}" to the Sales Reps dropdown.`);
+        setTimeout(() => setSalespersonSuccess(null), 4000);
+      }
+    } catch {
+      setSalespersonError("Network error adding sales rep.");
+    } finally {
+      setSalespersonLoading(false);
+    }
+  };
+
+  const handleRemoveSalesperson = async (id: string, name: string) => {
+    if (!confirm(`Remove "${name}" from Sales Reps? This will also remove them from the signup dropdown.`)) return;
+
+    setRemovingSalespersonId(id);
+    setSalespersonError(null);
+    try {
+      const res = await fetch(`/api/admin/salespeople?id=${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.error || "Failed to remove sales rep");
+      } else {
+        setSalespeople((prev) => prev.filter((sp) => sp.id !== id));
+        setUsers((prev) => prev.filter((u) => u.id !== id));
+      }
+    } catch {
+      alert("Error removing sales rep");
+    } finally {
+      setRemovingSalespersonId(null);
+    }
+  };
+
+  const handleToggleSalespersonStatus = async (sp: AdminSalespersonItem) => {
+    const nextStatus = sp.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE";
+    setUpdatingUserId(sp.id);
+    try {
+      const res = await fetch("/api/admin/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: sp.id, status: nextStatus }),
+      });
+      if (res.ok) {
+        setSalespeople((prev) =>
+          prev.map((item) => (item.id === sp.id ? { ...item, status: nextStatus } : item))
+        );
+        setUsers((prev) =>
+          prev.map((u) => (u.id === sp.id ? { ...u, status: nextStatus } : u))
+        );
+      }
+    } finally {
+      setUpdatingUserId(null);
     }
   };
 
@@ -929,6 +1029,16 @@ export default function AdminDashboardPage() {
             }`}
           >
             Roles & Permissions ({roles.length})
+          </button>
+          <button
+            onClick={() => setActiveTab("salespeople")}
+            className={`px-4 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors ${
+              activeTab === "salespeople"
+                ? "bg-[#F21717] text-white shadow-[0_0_15px_rgba(242,23,23,0.4)]"
+                : "text-[#A3A3A3] hover:text-white hover:bg-white/5"
+            }`}
+          >
+            Sales Reps ({salespeople.length})
           </button>
           <button
             onClick={() => setActiveTab("integrations")}
@@ -1568,6 +1678,168 @@ export default function AdminDashboardPage() {
 
             {/* Zoom Recording Player */}
             <ZoomRecordingPlayer />
+          </div>
+        )}
+
+        {/* TAB 6: SALES REPS MANAGEMENT */}
+        {activeTab === "salespeople" && (
+          <div className="space-y-6">
+            <Card className="bg-[#111111] border-white/10">
+              <CardHeader>
+                <CardTitle isDisplay>Add Sales Representative</CardTitle>
+                <CardDescription>
+                  Active Sales Reps appear dynamically in the &quot;How did you hear about REP 1?&quot; dropdown on the signup page.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <form onSubmit={handleAddSalesperson} className="space-y-4">
+                  {salespersonSuccess && (
+                    <div className="p-3 rounded-lg bg-emerald-950/60 border border-emerald-800 text-emerald-300 text-xs flex items-center gap-2">
+                      <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+                      <span>{salespersonSuccess}</span>
+                    </div>
+                  )}
+                  {salespersonError && (
+                    <div className="p-3 rounded-lg bg-red-950/60 border border-red-800 text-red-400 text-xs flex items-center gap-2">
+                      <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+                      <span>{salespersonError}</span>
+                    </div>
+                  )}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                    <div>
+                      <label className="text-xs font-semibold text-[#A3A3A3] mb-1.5 block">
+                        Full Name *
+                      </label>
+                      <Input
+                        value={newSalespersonName}
+                        onChange={(e) => setNewSalespersonName(e.target.value)}
+                        placeholder="e.g. Marcus Vance"
+                        required
+                        disabled={salespersonLoading}
+                        className="bg-[#171717]"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-[#A3A3A3] mb-1.5 block">
+                        Email Address (Optional)
+                      </label>
+                      <Input
+                        type="email"
+                        value={newSalespersonEmail}
+                        onChange={(e) => setNewSalespersonEmail(e.target.value)}
+                        placeholder="marcus@rep1exposure.com"
+                        disabled={salespersonLoading}
+                        className="bg-[#171717]"
+                      />
+                    </div>
+                    <div>
+                      <Button
+                        type="submit"
+                        variant="athletic"
+                        size="md"
+                        disabled={salespersonLoading || !newSalespersonName.trim()}
+                        className="w-full sm:w-auto gap-2 bg-[#F21717] hover:bg-[#D90F0F] font-bold"
+                      >
+                        {salespersonLoading ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <Plus className="w-4 h-4" />
+                        )}
+                        Add Sales Rep
+                      </Button>
+                    </div>
+                  </div>
+                </form>
+              </CardContent>
+            </Card>
+
+            <Card className="bg-[#111111] border-white/10">
+              <CardHeader>
+                <CardTitle isDisplay>Active &amp; Inactive Sales Reps ({salespeople.length})</CardTitle>
+                <CardDescription>
+                  Manage which sales representatives are listed on the public signup form and track their referrals.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                {salespeople.length === 0 ? (
+                  <p className="text-xs text-[#A3A3A3] py-6 text-center">
+                    No sales reps configured yet. Add one above to populate the signup dropdown.
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="border-b border-white/10 text-[#A3A3A3] uppercase tracking-wider text-[11px]">
+                          <th className="py-3 px-3">Name</th>
+                          <th className="py-3 px-3">Email</th>
+                          <th className="py-3 px-3">Referrals</th>
+                          <th className="py-3 px-3">Signup Dropdown</th>
+                          <th className="py-3 px-3 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-white/5">
+                        {salespeople.map((sp) => {
+                          const displayName =
+                            sp.name ||
+                            [sp.firstName, sp.lastName].filter(Boolean).join(" ").trim() ||
+                            sp.email;
+                          return (
+                            <tr key={sp.id} className="hover:bg-white/5 transition-colors">
+                              <td className="py-3 px-3 font-bold text-white">{displayName}</td>
+                              <td className="py-3 px-3 text-[#A3A3A3]">{sp.email}</td>
+                              <td className="py-3 px-3">
+                                <span className="inline-flex items-center px-2 py-0.5 rounded bg-blue-500/15 text-blue-300 border border-blue-500/30 font-semibold">
+                                  {sp._count?.referredUsers ?? 0} signups
+                                </span>
+                              </td>
+                              <td className="py-3 px-3">
+                                <Badge variant={sp.status === "ACTIVE" ? "success" : "danger"}>
+                                  {sp.status === "ACTIVE" ? "Visible" : "Hidden (Suspended)"}
+                                </Badge>
+                              </td>
+                              <td className="py-3 px-3 text-right">
+                                <div className="flex items-center justify-end gap-2">
+                                  <Button
+                                    onClick={() => handleToggleSalespersonStatus(sp)}
+                                    disabled={updatingUserId === sp.id}
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-8 text-[11px]"
+                                  >
+                                    {updatingUserId === sp.id ? (
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    ) : sp.status === "ACTIVE" ? (
+                                      "Hide"
+                                    ) : (
+                                      "Show"
+                                    )}
+                                  </Button>
+                                  <Button
+                                    onClick={() => handleRemoveSalesperson(sp.id, displayName)}
+                                    disabled={removingSalespersonId === sp.id}
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-8 text-[11px] gap-1 border-red-500/40 text-red-400 hover:bg-red-500/20"
+                                  >
+                                    {removingSalespersonId === sp.id ? (
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    ) : (
+                                      <>
+                                        <Trash2 className="w-3.5 h-3.5" /> Remove
+                                      </>
+                                    )}
+                                  </Button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
           </div>
         )}
       </div>

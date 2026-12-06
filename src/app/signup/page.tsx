@@ -31,10 +31,26 @@ function SignupForm() {
       ? "international"
       : "us"
   );
-  const [attributionSource, setAttributionSource] = React.useState<string>('SOCIAL_MEDIA');
-  const [salespersonId, setSalespersonId] = React.useState<string | null>(null);
-  const [salespeople, setSalespeople] = React.useState<Array<{id:string; name:string}>>([]);
+  const [attributionSource, setAttributionSource] = React.useState<string>("");
+  const [salespeople, setSalespeople] = React.useState<Array<{ id: string; name: string }>>([]);
   const [otherAttribution, setOtherAttribution] = React.useState<string>("");
+
+  React.useEffect(() => {
+    let active = true;
+    fetch("/api/salespeople")
+      .then((res) => res.json())
+      .then((data) => {
+        if (active && data.success && Array.isArray(data.salespeople)) {
+          setSalespeople(data.salespeople);
+        }
+      })
+      .catch(() => {
+        // Silently ignore if fetch fails; social options remain available
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const [firstName, setFirstName] = React.useState("");
   const [lastName, setLastName] = React.useState("");
@@ -93,6 +109,14 @@ function SignupForm() {
     setIsSubmitting(true);
 
     try {
+      const isSalesperson = attributionSource.startsWith("SALESPERSON:");
+      const selectedSalespersonId = isSalesperson
+        ? attributionSource.replace("SALESPERSON:", "")
+        : undefined;
+      const finalAttribution = isSalesperson
+        ? "SALESPERSON"
+        : attributionSource || undefined;
+
       const res = await signup({
         firstName,
         lastName,
@@ -108,7 +132,8 @@ function SignupForm() {
         planType: region,
         courseId: courseIdParam || undefined,
         callbackUrl: callbackUrlParam || undefined,
-        attributionSource,
+        attributionSource: finalAttribution,
+        salespersonId: selectedSalespersonId,
         otherAttribution,
       });
 
@@ -263,12 +288,12 @@ function SignupForm() {
             </label>
             <Select
               options={[
-                // Sales Representatives
-                { value: "Keven Jackson", label: "Keven Jackson (Sales Rep)" },
-                { value: "Justin Riley", label: "Justin Riley (Sales Rep)" },
-                { value: "Kieth Mosley", label: "Kieth Mosley (Sales Rep)" },
-                { value: "Daniel Pettey", label: "Daniel Pettey (Sales Rep)" },
-                { value: "Terrance Doc Martin", label: "Terrance Doc Martin (Basketball Operations)" },
+                { value: "", label: "Select an option..." },
+                // Dynamic Sales Representatives from Database
+                ...salespeople.map((sp) => ({
+                  value: `SALESPERSON:${sp.id}`,
+                  label: `${sp.name} (Sales Rep)`,
+                })),
                 // Social / Other Sources
                 { value: "Instagram", label: "Instagram" },
                 { value: "X", label: "X" },
