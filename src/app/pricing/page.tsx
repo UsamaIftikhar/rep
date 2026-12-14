@@ -54,8 +54,8 @@ export default function PricingPage() {
     },
     {
       name: "Team Recruiter Pass",
-      price: "$99.99",
-      period: "/year",
+      price: "Free",
+      period: "",
       desc: "For college athletic departments, coaching staffs, and scout organizations.",
       features: [
         "Program-wide scouting access for your entire coaching staff",
@@ -64,7 +64,7 @@ export default function PricingPage() {
         "Direct athlete & coach contact details",
         "Recruiting alert watchlist & scouting tools",
       ],
-      cta: "Get Team Recruiter Pass",
+      cta: "Get Free Recruiter Pass",
       href: "/signup?plan=recruiter",
       highlight: false,
     },

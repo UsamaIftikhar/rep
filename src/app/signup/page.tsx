@@ -72,8 +72,8 @@ function SignupForm() {
     if (region === "recruiter") {
       return {
         title: "Team Recruiter Pass",
-        amount: "$99.99",
-        subtitle: "Annual subscription for full coaching staff access to prospect search, verified combine metrics, GPA, and recruiting film",
+        amount: "FREE",
+        subtitle: "Free access for coaching staffs to prospect search, verified combine metrics, GPA, and recruiting film",
         type: "RECRUITER",
       };
     }
@@ -238,7 +238,7 @@ function SignupForm() {
             <Select
               options={[
                 { value: "coaches", label: "Coaches Academy Annual Pass ($69.99/yr)" },
-                { value: "recruiter", label: "Team Recruiter Pass ($99.99/yr)" },
+                { value: "recruiter", label: "Team Recruiter Pass (Free)" },
                 { value: "us", label: "US / American Athlete ($29.99)" },
                 { value: "international", label: "International Athlete ($29.99)" },
                 ...(region === "course" || initialPlan === "course"
@@ -351,7 +351,11 @@ function SignupForm() {
             <p className="text-[11px] text-[#A3A3A3] leading-normal">{currentPrice.subtitle}</p>
             <div className="flex items-center gap-1.5 pt-1 text-[11px] text-emerald-400">
               <ShieldCheck className="w-3.5 h-3.5" />
-              <span>Mandatory payment at signup • Instant full access</span>
+              <span>
+                {region === "recruiter"
+                  ? "Free recruiter account • Instant full access"
+                  : "Mandatory payment at signup • Instant full access"}
+              </span>
             </div>
           </div>
 

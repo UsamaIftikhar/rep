@@ -93,7 +93,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       setUser(data.user);
-      router.push("/dashboard");
+      router.push(data.redirectUrl || "/dashboard");
       return { success: true };
     } catch {
       return { success: false, error: "Network error during sign in" };
@@ -126,7 +126,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       setUser(data.user);
-      router.push("/dashboard");
+      router.push(data.redirectUrl || "/dashboard");
       return { success: true };
     } catch {
       return { success: false, error: "Network error during sign up" };

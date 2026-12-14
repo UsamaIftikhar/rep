@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { UserStatus } from "@prisma/client";
 import { db } from "@/lib/db";
-import { hashPassword } from "@/lib/auth";
+import { hashPassword, createSessionToken, setSessionCookie } from "@/lib/auth";
 import { signUpSchema } from "@/lib/validation";
 import { sendNewUserRegistrationEmail } from "@/lib/email";
 import { createStripeCheckoutSession } from "@/lib/stripe";
@@ -105,6 +105,40 @@ export async function POST(req: Request) {
 
     if (existingUser) {
       if (existingUser.status === "PENDING_PAYMENT") {
+        if (planType === "RECRUITER") {
+          const activatedUser = await db.user.update({
+            where: { id: existingUser.id },
+            data: { status: UserStatus.ACTIVE, role: "RECRUITER" },
+            select: {
+              id: true,
+              email: true,
+              name: true,
+              firstName: true,
+              lastName: true,
+              role: true,
+            },
+          });
+
+          const existingEnt = await db.entitlement.findFirst({
+            where: { userId: activatedUser.id, type: "ACADEMY", revokedAt: null },
+          });
+          if (!existingEnt) {
+            await db.entitlement.create({
+              data: { userId: activatedUser.id, type: "ACADEMY", source: "SYSTEM" },
+            });
+          }
+
+          const token = await createSessionToken(activatedUser);
+          await setSessionCookie(token);
+
+          return NextResponse.json({
+            success: true,
+            user: activatedUser,
+            redirectUrl: callbackUrl || "/recruiting/search",
+            requiresPayment: false,
+          });
+        }
+
         // Allow user to complete checkout if previous signup was left unpaid
         const origin = req.headers.get("origin") || "http://localhost:3000";
         const session = await createStripeCheckoutSession({
@@ -134,8 +168,9 @@ export async function POST(req: Request) {
     const fullName = `${firstName} ${lastName}`.trim();
     const slugBase = `${firstName}-${lastName}`.toLowerCase().replace(/[^a-z0-9]+/g, "-");
     const uniqueSlug = `${slugBase}-${Date.now().toString(36)}`;
+    const isFreeRecruiter = planType === "RECRUITER";
 
-    // Create user in PENDING_PAYMENT status until payment is confirmed
+    // Create user (ACTIVE immediately for free recruiter signups, PENDING_PAYMENT for paid tiers)
     const user = await db.user.create({
       data: {
         email: email.toLowerCase(),
@@ -144,7 +179,7 @@ export async function POST(req: Request) {
         lastName,
         name: fullName,
         role: userRole,
-        status: UserStatus.PENDING_PAYMENT,
+        status: isFreeRecruiter ? UserStatus.ACTIVE : UserStatus.PENDING_PAYMENT,
         attributionSource: finalAttributionSource || undefined,
         salespersonId: finalSalespersonId || undefined,
         otherAttribution: finalOtherAttribution || undefined,
@@ -190,7 +225,36 @@ export async function POST(req: Request) {
       console.error("Background email sending error:", err);
     });
 
-    // Mandatory Stripe Checkout URL creation
+    // Free Recruiter Signup: activate immediately without Stripe checkout
+    if (isFreeRecruiter) {
+      await db.entitlement.create({
+        data: {
+          userId: user.id,
+          type: "ACADEMY",
+          source: "SYSTEM",
+        },
+      });
+
+      const sessionUser = {
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        role: user.role,
+      };
+      const token = await createSessionToken(sessionUser);
+      await setSessionCookie(token);
+
+      return NextResponse.json({
+        success: true,
+        user: sessionUser,
+        redirectUrl: callbackUrl || "/recruiting/search",
+        requiresPayment: false,
+      });
+    }
+
+    // Mandatory Stripe Checkout URL creation for paid tiers
     const origin = req.headers.get("origin") || "http://localhost:3000";
     const session = await createStripeCheckoutSession({
       userId: user.id,
