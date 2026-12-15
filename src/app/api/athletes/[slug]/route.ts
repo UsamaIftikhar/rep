@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getPublicProfileBySlug } from "@/lib/profile";
 import { getAuthenticatedUser } from "@/lib/auth";
-import { isAdmin } from "@/lib/permissions";
+import { isAdmin, canAccessCoachComments } from "@/lib/permissions";
 import { isMember } from "@/lib/entitlements";
 
 export async function GET(
@@ -28,9 +28,10 @@ export async function GET(
     );
   }
 
-  // Ownership & Admin checks
+  // Ownership & Internal Team / Admin checks
   const isOwner = currentUser.id === profile.userId;
   const isUserAdmin = isAdmin(currentUser);
+  const isInternalCoach = canAccessCoachComments(currentUser);
 
   // Recruits may ONLY access their own page
   if (currentUser.role === "ATHLETE" && !isOwner) {
@@ -43,7 +44,7 @@ export async function GET(
     );
   }
 
-  // Coaches enrolled in Coaches Academy cannot access recruit profiles
+  // Coaches enrolled in Coaches Academy (external members) cannot access recruit profiles
   if (currentUser.role === "COACHES_ACADEMY_MEMBER" && !isUserAdmin) {
     return NextResponse.json(
       {
@@ -54,7 +55,7 @@ export async function GET(
     );
   }
 
-  if (!isOwner && !isUserAdmin) {
+  if (!isOwner && !isUserAdmin && !isInternalCoach) {
     const userIsMember = await isMember(currentUser.id);
     if (!userIsMember) {
       return NextResponse.json(
@@ -68,7 +69,7 @@ export async function GET(
     }
   }
 
-  if (!profile.profileVisibility && !isOwner && !isUserAdmin) {
+  if (!profile.profileVisibility && !isOwner && !isUserAdmin && !isInternalCoach) {
     return NextResponse.json({ error: "This athlete profile is set to private" }, { status: 403 });
   }
 

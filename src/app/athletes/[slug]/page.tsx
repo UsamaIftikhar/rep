@@ -81,6 +81,22 @@ interface PublicAthlete {
   };
 }
 
+interface CoachCommentItem {
+  id: string;
+  content: string;
+  createdAt: string;
+  authorId: string;
+  author: {
+    id: string;
+    name: string | null;
+    firstName: string | null;
+    lastName: string | null;
+    email: string;
+    role: string;
+    image: string | null;
+  };
+}
+
 export default function PublicAthleteProfilePage() {
   const params = useParams();
   const slug = params?.slug as string;
@@ -160,6 +176,20 @@ export default function PublicAthleteProfilePage() {
   const [isUploadingPhoto, setIsUploadingPhoto] = React.useState(false);
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
 
+  // Internal Coaches Comments State (Strictly hidden from Athletes & Recruiters)
+  const canSeeCoachComments =
+    !!currentUser &&
+    (currentUser.role === "ADMIN" ||
+      currentUser.role === "SUPER_ADMIN" ||
+      currentUser.role === "COACHES_ACADEMY_PRESENTER");
+
+  const [coachComments, setCoachComments] = React.useState<CoachCommentItem[]>([]);
+  const [commentsLoading, setCommentsLoading] = React.useState(false);
+  const [newComment, setNewComment] = React.useState("");
+  const [postingComment, setPostingComment] = React.useState(false);
+  const [commentError, setCommentError] = React.useState<string | null>(null);
+  const [deletingCommentId, setDeletingCommentId] = React.useState<string | null>(null);
+
   const fetchProfile = React.useCallback(() => {
     if (!slug) return;
     fetch(`/api/athletes/${slug}`)
@@ -189,6 +219,69 @@ export default function PublicAthleteProfilePage() {
   React.useEffect(() => {
     fetchProfile();
   }, [fetchProfile]);
+
+  const fetchCoachComments = React.useCallback(() => {
+    if (!slug || !canSeeCoachComments) return;
+    setCommentsLoading(true);
+    fetch(`/api/athletes/${slug}/comments`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.success && Array.isArray(data.comments)) {
+          setCoachComments(data.comments);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        setCommentsLoading(false);
+      });
+  }, [slug, canSeeCoachComments]);
+
+  React.useEffect(() => {
+    if (athlete && canSeeCoachComments) {
+      fetchCoachComments();
+    }
+  }, [athlete, canSeeCoachComments, fetchCoachComments]);
+
+  const handlePostCoachComment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newComment.trim() || postingComment) return;
+
+    setPostingComment(true);
+    setCommentError(null);
+    try {
+      const res = await fetch(`/api/athletes/${slug}/comments`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content: newComment.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setCommentError(data.error || "Failed to post comment.");
+      } else if (data.comment) {
+        setCoachComments((prev) => [data.comment, ...prev]);
+        setNewComment("");
+      }
+    } catch {
+      setCommentError("Network error while posting comment.");
+    } finally {
+      setPostingComment(false);
+    }
+  };
+
+  const handleDeleteCoachComment = async (commentId: string) => {
+    if (!confirm("Delete this internal coach comment?")) return;
+    setDeletingCommentId(commentId);
+    try {
+      const res = await fetch(`/api/athletes/${slug}/comments?commentId=${encodeURIComponent(commentId)}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        setCoachComments((prev) => prev.filter((c) => c.id !== commentId));
+      }
+    } finally {
+      setDeletingCommentId(null);
+    }
+  };
 
   const handleOpenEvalModal = () => {
     if (!athlete) return;
@@ -1001,6 +1094,155 @@ export default function PublicAthleteProfilePage() {
                 </Card>
               </div>
             </div>
+
+            {/* INTERNAL COACHES COMMENTS THREAD (Strictly hidden from Athletes & Recruiters) */}
+            {canSeeCoachComments && (
+              <Card id="coaches-comments" className="bg-[#111111] border border-amber-500/30 shadow-[0_0_25px_rgba(245,158,11,0.08)]">
+                <CardContent className="p-6 space-y-6">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-white/10">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400">
+                        <MessageSquare className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <h3 className="font-display uppercase text-lg font-black text-white tracking-tight">
+                          Coaches Comments
+                        </h3>
+                        <p className="text-[11px] text-[#A3A3A3]">
+                          Internal coaching staff discussion thread &bull; Email alerts sent automatically
+                        </p>
+                      </div>
+                    </div>
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px] font-bold uppercase tracking-wider self-start sm:self-auto">
+                      <Lock className="w-3 h-3" /> Internal Team Only (Hidden from Athletes &amp; Recruiters)
+                    </span>
+                  </div>
+
+                  {/* Comment Composer */}
+                  <form onSubmit={handlePostCoachComment} className="space-y-3">
+                    {commentError && (
+                      <div className="p-3 rounded-lg bg-red-950/60 border border-red-800 text-red-300 text-xs flex items-center gap-2">
+                        <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+                        <span>{commentError}</span>
+                      </div>
+                    )}
+                    <div className="flex items-start gap-3">
+                      <div className="w-9 h-9 rounded-full bg-[#F21717]/20 border border-[#F21717]/40 flex items-center justify-center text-xs font-black text-[#F21717] shrink-0 mt-0.5">
+                        {(currentUser?.firstName?.[0] || currentUser?.name?.[0] || "C").toUpperCase()}
+                      </div>
+                      <div className="flex-1 space-y-2.5">
+                        <textarea
+                          value={newComment}
+                          onChange={(e) => setNewComment(e.target.value)}
+                          rows={3}
+                          disabled={postingComment}
+                          placeholder="Write an internal coach evaluation or comment on this athlete..."
+                          className="w-full bg-[#171717] border border-white/10 rounded-xl p-3 text-xs text-white placeholder:text-[#737373] focus:outline-none focus:border-[#F21717]"
+                        />
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] text-[#737373]">
+                            Posting sends an email alert with a direct link to this profile.
+                          </span>
+                          <Button
+                            type="submit"
+                            size="sm"
+                            disabled={postingComment || !newComment.trim()}
+                            className="bg-[#F21717] hover:bg-[#D90F0F] text-white font-bold text-xs gap-1.5 px-4"
+                          >
+                            {postingComment ? (
+                              <>
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" /> Posting...
+                              </>
+                            ) : (
+                              "Post Comment"
+                            )}
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                  </form>
+
+                  {/* Comments Thread */}
+                  <div className="space-y-3 pt-2 border-t border-white/10">
+                    {commentsLoading ? (
+                      <div className="py-6 text-center text-xs text-[#A3A3A3] flex items-center justify-center gap-2">
+                        <Loader2 className="w-4 h-4 animate-spin text-[#F21717]" /> Loading coaches comments...
+                      </div>
+                    ) : coachComments.length === 0 ? (
+                      <p className="text-xs text-[#737373] italic py-4 text-center">
+                        No coach comments yet. Start the internal thread above.
+                      </p>
+                    ) : (
+                      coachComments.map((c) => {
+                        const authorName =
+                          c.author.name ||
+                          [c.author.firstName, c.author.lastName].filter(Boolean).join(" ").trim() ||
+                          c.author.email;
+                        const authorInitial = (authorName[0] || "C").toUpperCase();
+                        const canDelete =
+                          currentUser?.id === c.authorId ||
+                          currentUser?.role === "ADMIN" ||
+                          currentUser?.role === "SUPER_ADMIN";
+                        const roleLabel =
+                          c.author.role === "COACHES_ACADEMY_PRESENTER" ? "Coach" : "Admin";
+
+                        return (
+                          <div
+                            key={c.id}
+                            className="p-4 rounded-xl bg-[#171717] border border-white/10 flex items-start gap-3"
+                          >
+                            <div className="w-9 h-9 rounded-full bg-white/10 border border-white/15 flex items-center justify-center text-xs font-bold text-white shrink-0 overflow-hidden">
+                              {c.author.image ? (
+                                <img src={c.author.image} alt={authorName} className="w-full h-full object-cover" />
+                              ) : (
+                                authorInitial
+                              )}
+                            </div>
+                            <div className="flex-1 min-w-0 space-y-1.5">
+                              <div className="flex items-center justify-between gap-2 flex-wrap">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span className="text-xs font-bold text-white">{authorName}</span>
+                                  <span className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[10px] font-bold uppercase tracking-wider">
+                                    {roleLabel}
+                                  </span>
+                                  <span className="text-[11px] text-[#737373]">
+                                    {new Date(c.createdAt).toLocaleString("en-US", {
+                                      month: "short",
+                                      day: "numeric",
+                                      year: "numeric",
+                                      hour: "numeric",
+                                      minute: "2-digit",
+                                    })}
+                                  </span>
+                                </div>
+                                {canDelete && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteCoachComment(c.id)}
+                                    disabled={deletingCommentId === c.id}
+                                    className="text-[11px] text-[#737373] hover:text-red-400 transition-colors flex items-center gap-1 cursor-pointer"
+                                    title="Delete comment"
+                                  >
+                                    {deletingCommentId === c.id ? (
+                                      <Loader2 className="w-3 h-3 animate-spin" />
+                                    ) : (
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    )}
+                                  </button>
+                                )}
+                              </div>
+                              <p className="text-xs text-[#E5E5E5] leading-relaxed whitespace-pre-wrap">
+                                {c.content}
+                              </p>
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+            )}
           </div>
         )}
       </main>

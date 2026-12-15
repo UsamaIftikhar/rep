@@ -94,3 +94,49 @@ export const POSITIONS: SelectOption[] = [
   { value: "OTHER", label: "Other Position" },
 ];
 
+export const SPORTS: { value: string; label: string; shortLabel: string; description: string }[] = [
+  { value: "football", label: "American Football", shortLabel: "Football", description: "QB, RB, WR, OL, DL, LB, DB & Specialists" },
+  { value: "flag_football", label: "Flag Football", shortLabel: "Flag Football", description: "High school & girls flag football prospects" },
+  { value: "basketball", label: "Basketball", shortLabel: "Basketball", description: "PG, SG, SF, PF & Center prospects" },
+  { value: "volleyball", label: "Volleyball", shortLabel: "Volleyball", description: "Setter, Outside, Middle, Libero & Opposite" },
+  { value: "soccer", label: "Soccer", shortLabel: "Soccer", description: "Forward, Midfielder, Defender & Goalkeeper" },
+  { value: "track", label: "Track & Field", shortLabel: "Track & Field", description: "Sprints, Distance, Jumps & Throws" },
+  { value: "rugby", label: "Rugby League / Union", shortLabel: "Rugby", description: "Forwards, Backs & Elite Pacific pathway" },
+  { value: "swimming", label: "Swimming", shortLabel: "Swimming", description: "Freestyle, Backstroke, Breaststroke & IM" },
+  { value: "golf", label: "Golf", shortLabel: "Golf", description: "Collegiate tournament & junior tour prospects" },
+  { value: "other", label: "Other Sports", shortLabel: "Other", description: "Multi-sport & additional athletic prospects" },
+];
+
+const BASKETBALL_POSITIONS: SelectOption[] = [
+  { value: "PG", label: "Point Guard (PG)" },
+  { value: "SG", label: "Shooting Guard (SG)" },
+  { value: "SF", label: "Small Forward (SF)" },
+  { value: "PF", label: "Power Forward (PF)" },
+  { value: "C", label: "Center (C)" },
+  { value: "G", label: "Guard (G)" },
+  { value: "F", label: "Forward (F)" },
+];
+
+const SOCCER_POSITIONS: SelectOption[] = [
+  { value: "GK", label: "Goalkeeper (GK)" },
+  { value: "DEF", label: "Defender (DEF)" },
+  { value: "MID", label: "Midfielder (MID)" },
+  { value: "FWD", label: "Forward / Striker (FWD)" },
+];
+
+const VOLLEYBALL_POSITIONS: SelectOption[] = [
+  { value: "S", label: "Setter (S)" },
+  { value: "OH", label: "Outside Hitter (OH)" },
+  { value: "MB", label: "Middle Blocker (MB)" },
+  { value: "OPP", label: "Opposite Hitter (OPP)" },
+  { value: "L", label: "Libero / DS (L)" },
+];
+
+export function getPositionsForSport(sport: string): SelectOption[] {
+  const normalized = (sport || "").toLowerCase();
+  if (normalized === "basketball") return BASKETBALL_POSITIONS;
+  if (normalized === "soccer") return SOCCER_POSITIONS;
+  if (normalized === "volleyball") return VOLLEYBALL_POSITIONS;
+  return POSITIONS;
+}
+

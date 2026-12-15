@@ -27,11 +27,12 @@ export async function GET(req: Request) {
   const state = searchParams.get("state") || "";
   const position = searchParams.get("position") || "";
   const level = searchParams.get("level") || "";
+  const sort = searchParams.get("sort") || "newest";
   const page = parseInt(searchParams.get("page") || "1", 10);
   const limit = Math.min(50, parseInt(searchParams.get("limit") || "12", 10));
   const skip = (page - 1) * limit;
 
-  const where: Prisma.AthleteProfileWhereInput = {
+  const baseActiveUserWhere: Prisma.AthleteProfileWhereInput = {
     profileVisibility: true,
     user: {
       status: "ACTIVE",
@@ -51,6 +52,10 @@ export async function GET(req: Request) {
     },
   };
 
+  const where: Prisma.AthleteProfileWhereInput = {
+    ...baseActiveUserWhere,
+  };
+
   if (q.trim()) {
     where.OR = [
       { user: { name: { contains: q, mode: "insensitive" as const } } },
@@ -62,7 +67,7 @@ export async function GET(req: Request) {
     ];
   }
 
-  if (sport) {
+  if (sport && sport !== "all") {
     where.sport = { equals: sport, mode: "insensitive" as const };
   }
 
@@ -156,12 +161,21 @@ export async function GET(req: Request) {
     ];
   }
 
-  const [athletes, total] = await Promise.all([
+  const orderBy: Prisma.AthleteProfileOrderByWithRelationInput =
+    sort === "grad_asc"
+      ? { graduationYear: "asc" }
+      : sort === "grad_desc"
+      ? { graduationYear: "desc" }
+      : sort === "completeness"
+      ? { profileCompleteness: "desc" }
+      : { createdAt: "desc" };
+
+  const [athletes, total, groupedSports] = await Promise.all([
     db.athleteProfile.findMany({
       where,
       skip,
       take: limit,
-      orderBy: { createdAt: "desc" },
+      orderBy,
       select: {
         id: true,
         slug: true,
@@ -176,6 +190,17 @@ export async function GET(req: Request) {
         xUrl: true,
         instagramUrl: true,
         collegeOffers: true,
+        height: true,
+        weight: true,
+        gpa: true,
+        highlightVideoUrl: true,
+        ratingSpeed: true,
+        ratingExplosiveness: true,
+        ratingAgility: true,
+        ratingStrength: true,
+        ratingToughness: true,
+        ratingProduction: true,
+        ratingTechnique: true,
         profileCompleteness: true,
         potentialDivision: true,
         user: {
@@ -205,7 +230,18 @@ export async function GET(req: Request) {
       },
     }),
     db.athleteProfile.count({ where }),
+    db.athleteProfile.groupBy({
+      by: ["sport"],
+      where: baseActiveUserWhere,
+      _count: { _all: true },
+    }),
   ]);
+
+  const sportCounts: Record<string, number> = {};
+  for (const row of groupedSports) {
+    const key = (row.sport || "other").toLowerCase();
+    sportCounts[key] = (sportCounts[key] || 0) + row._count._all;
+  }
 
   // Public preview: return limited athlete fields (no bio, no metrics)
   if (isPublicPreview) {
@@ -218,6 +254,7 @@ export async function GET(req: Request) {
         schoolClub: a.schoolClub,
         graduationYear: a.graduationYear,
         location: a.location,
+        state: a.state,
         profilePhoto: a.profilePhoto,
         potentialDivision: a.potentialDivision,
         user: {
@@ -228,6 +265,7 @@ export async function GET(req: Request) {
           badges: a.user.badges,
         },
       })),
+      sportCounts,
       pagination: {
         total,
         page,
@@ -240,6 +278,7 @@ export async function GET(req: Request) {
 
   return NextResponse.json({
     athletes,
+    sportCounts,
     pagination: {
       total,
       page,

@@ -85,7 +85,25 @@ export function isCoachesAcademyMember(user: SessionUser | null | undefined): bo
  */
 export function canAccessRecruitDatabase(user: SessionUser | null | undefined): boolean {
   if (!user) return false;
-  return user.role === UserRole.RECRUITER || isAdmin(user);
+  return (
+    user.role === UserRole.RECRUITER ||
+    user.role === UserRole.COACHES_ACADEMY_PRESENTER ||
+    isAdmin(user)
+  );
+}
+
+/**
+ * Internal Coaches Comments thread visibility:
+ * Strictly reserved for internal team & coaches (Admins, Super Admins, Coaches Academy Presenters).
+ * Athletes (recruits), Recruiters, and external Coaches Academy members are strictly barred.
+ */
+export function canAccessCoachComments(user: SessionUser | null | undefined): boolean {
+  if (!user) return false;
+  return (
+    user.role === UserRole.ADMIN ||
+    user.role === UserRole.SUPER_ADMIN ||
+    user.role === UserRole.COACHES_ACADEMY_PRESENTER
+  );
 }
 
 /**
